@@ -1,0 +1,42 @@
+/Design
+/.claude
+/.Arch
+/claude
+/deployment
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# local secrets / environment
+.env
+.env.*
+!.env.example
+secrets/
+# VM-specific, bakes in a real domain -- see Caddyfile.example
+/Caddyfile
+# local pg_dump output from backup.sh, VM-only
+/backups
+# safety net beyond secrets/ -- catches a key file dropped anywhere else
+# in the tree by mistake (e.g. a downloaded GitHub App .pem)
+*.pem
+*.key
+# Terraform state/cache -- state can contain resource attributes we'd
+# rather not have in git history even though nothing here is a bare
+# secret. The .tf files and .terraform.lock.hcl (provider version pin,
+# like a lockfile) are safe to commit and NOT excluded here.
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.*
+infra/**/*.tfvars
+infra/**/tfplan
+Logs/*
+# OS / editor cruft
+.DS_Store
+.vscode/
+.idea/
+*.log
+*/.vercel
+.mcp.json
+.playwright-mcp

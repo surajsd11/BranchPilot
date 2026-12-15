@@ -1,0 +1,97 @@
+# Production topology -- runs on the Azure VM, not locally. See
+# claude/deployment-plan.md section 4 for the full rationale. Contains no
+# secrets itself (those live in .env.prod, gitignored, referenced below
+# via env_file); safe to commit.
+#
+# Usage on the VM:
+#   docker compose -f docker-compose.prod.yml run --rm backend \
+#     uv run --package cloudagent-core alembic -c cloudagent_core/alembic.ini upgrade head
+#   docker compose -f docker-compose.prod.yml up -d --build
+#
+# mem_limit on every service: this runs on a free-tier B2ats v2 VM
+# (2 vCPU, 4GB RAM total) -- with that much headroom the caps below are
+# defense-in-depth (one leaking/spiking service can't starve the others),
+# not the tight squeeze an earlier B1s (1GB) draft of this plan needed.
+# Budget: ~2.1GB capped across 5 containers, leaving ~2GB for the OS,
+# the build step, and real spikes. Postgres/Redis run with their normal
+# defaults -- no need to hand-tune shared_buffers/maxmemory down at this
+# size. Revisit (or `az vm resize` up) if real usage ever gets close.
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      POSTGRES_USER: cloudagent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: cloudagent
+    volumes:
+      - cloudagent_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cloudagent"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Deliberately no `ports:` -- reachable only from other containers on
+    # this compose network, never from the internet or even the host.
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    # Same reasoning -- no `ports:`.
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    mem_limit: 512m
+    env_file: .env.prod
+    volumes:
+      - ./secrets/github-app-private-key.pem:/secrets/github-app-private-key.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # No `ports:` published to the host -- Caddy reaches it over the
+    # compose network by service name (backend:8000); only Caddy is
+    # internet-facing.
+
+  agent_loop:
+    build:
+      context: .
+      dockerfile: agent_loop/Dockerfile
+    restart: unless-stopped
+    mem_limit: 640m
+    env_file: .env.prod
+    volumes:
+      - ./secrets/github-app-private-key.pem:/secrets/github-app-private-key.pem:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - backend
+
+volumes:
+  cloudagent_postgres_data:
+  caddy_data:

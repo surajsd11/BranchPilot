@@ -1,0 +1,40 @@
+#cloud-config
+# Runs once on first boot -- automates deployment-plan.md section 3/4's
+# manual VM-setup steps (Docker, swap, unattended security patches) so
+# there's nothing to SSH in and do by hand before `deploy.sh` can run.
+# Password auth is already disabled at the Azure VM Agent level by
+# `disable_password_authentication = true` in main.tf, so nothing needed
+# here for that.
+package_update: true
+package_upgrade: true
+
+packages:
+  - unattended-upgrades
+  - fail2ban
+
+write_files:
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+runcmd:
+  # Docker Engine + Compose plugin, official convenience script (same
+  # install path documented in deployment-plan.md).
+  - curl -fsSL https://get.docker.com | sh
+  - usermod -aG docker azureuser
+
+  # 1GB swap -- cheap insurance for docker-compose.prod.yml's on-VM build
+  # step, not load-bearing at B2ats_v2's 4GB (see docker-compose.prod.yml's
+  # top comment for why this is now defense-in-depth, not a tight squeeze).
+  - fallocate -l 1G /swapfile
+  - chmod 600 /swapfile
+  - mkswap /swapfile
+  - swapon /swapfile
+  - echo '/swapfile none swap sw 0 0' >> /etc/fstab
+
+  # /opt/cloudagent is where deploy.sh/backup.sh (in the repo) expect to
+  # run from -- clone happens manually (needs your branch choice), this
+  # just makes sure the directory exists with the right owner.
+  - mkdir -p /opt/cloudagent
+  - chown azureuser:azureuser /opt/cloudagent

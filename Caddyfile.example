@@ -1,0 +1,8 @@
+# Copy to `Caddyfile` on the VM (gitignored -- it's environment-specific
+# and not needed anywhere else) and fill in your real domain. Caddy
+# auto-provisions a Let's Encrypt cert the first time it starts, as long
+# as 80/443 are reachable from the internet and the domain already
+# resolves to this VM's public IP.
+cloudagent.<region>.cloudapp.azure.com {
+    reverse_proxy backend:8000
+}
